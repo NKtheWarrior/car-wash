@@ -18,7 +18,7 @@ export function BayClient({ bayId, token }: { bayId: string; token: string }) {
   const [checkout, setCheckout] = useState<CheckoutResult | null>(null);
   const [error, setError] = useState<string>("");
   const [busyWaiting, setBusyWaiting] = useState(false);
-  const [rzpBusy, setRzpBusy] = useState(false);
+  const [rzpStage, setRzpStage] = useState<"idle" | "opening" | "confirming">("idle");
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const load = useCallback(async () => {
@@ -59,6 +59,9 @@ export function BayClient({ bayId, token }: { bayId: string; token: string }) {
         const s = await api<CheckoutStatus>(`/checkout/${checkout.checkoutId}`);
         if (s.state === "matched" && s.sessionId) {
           router.replace(`/session/${s.sessionId}`);
+        } else if (s.state === "matched") {
+          // Paid but no session: the bay went offline after payment.
+          setError("Payment received, but the bay went offline. The owner has been alerted — please report an issue.");
         } else if (s.state === "expired" || s.state === "cancelled") {
           setError("This checkout expired. Please start again.");
           setPhase("landing");
@@ -90,27 +93,33 @@ export function BayClient({ bayId, token }: { bayId: string; token: string }) {
   async function payWithRazorpay() {
     if (!checkout) return;
     setError("");
-    setRzpBusy(true);
+    setRzpStage("opening");
     try {
       const order = await api<RazorpayOrderInfo>(`/checkout/${checkout.checkoutId}/razorpay/order`, {
         method: "POST",
       });
       const result = await openRazorpay(order, (msg) => setError(msg));
       if (!result) return; // dismissed — UPI QR stays available
+      // Paid: confirm with the signature right away (no webhook wait).
+      setRzpStage("confirming");
       const settled = await api<{ status: string; sessionId?: string }>(
         `/checkout/${checkout.checkoutId}/razorpay/verify`,
         { method: "POST", body: JSON.stringify(result) },
       );
       if (settled.sessionId) {
         router.replace(`/session/${settled.sessionId}`);
+        return;
+      }
+      if (settled.status === "matched_bay_unavailable") {
+        setError("Payment received, but the bay went offline. The owner has been alerted — please report an issue.");
       } else if (settled.status === "unmatched") {
         setError("Payment received after this checkout expired. The owner will confirm it — please report an issue if needed.");
       }
-      // Otherwise the status poll picks up the session.
     } catch (e) {
-      setError((e as Error).message);
+      // The status poll also asks Razorpay directly, so this can still recover.
+      setError(`Couldn't confirm the payment yet (${(e as Error).message}). Still checking…`);
     } finally {
-      setRzpBusy(false);
+      setRzpStage("idle");
     }
   }
 
@@ -155,10 +164,14 @@ export function BayClient({ bayId, token }: { bayId: string; token: string }) {
             <button
               className="btn secondary"
               style={{ marginTop: 8 }}
-              disabled={rzpBusy}
+              disabled={rzpStage !== "idle"}
               onClick={() => void payWithRazorpay()}
             >
-              {rzpBusy ? "Opening Razorpay…" : "Pay with Razorpay"}
+              {rzpStage === "opening"
+                ? "Opening Razorpay…"
+                : rzpStage === "confirming"
+                  ? "Confirming payment…"
+                  : "Pay with Razorpay"}
             </button>
           </div>
         )}

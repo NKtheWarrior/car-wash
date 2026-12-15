@@ -14,10 +14,11 @@ import { CheckoutError, createCheckout } from "../services/checkout.js";
 import { processRazorpayPayment } from "../services/payment.js";
 import {
   createOrder,
-  fetchOrder,
-  fetchPayment,
+  findOrder,
   isRazorpayEnabled,
+  ORDER_EVENT,
   RazorpayError,
+  reconcileCheckout,
   verifySignature,
 } from "../services/razorpay.js";
 import {
@@ -28,6 +29,15 @@ import {
 import { isTokenValid } from "../services/token.js";
 
 export const customerRouter: Router = Router();
+
+// Razorpay lookups must never break status polling or the landing page.
+async function reconcileQuietly(checkoutId: string) {
+  try {
+    await reconcileCheckout(checkoutId);
+  } catch (e) {
+    console.warn(`Razorpay reconcile failed for ${checkoutId}:`, (e as Error).message);
+  }
+}
 
 const razorpayVerifySchema = z.object({
   razorpay_order_id: z.string().min(1),
@@ -67,6 +77,13 @@ customerRouter.get("/b/:bayId", async (req, res) => {
   // Restore control if this browser already owns a live session on this bay.
   const cookieId = getCookieId(req);
   if (cookieId) {
+    // A Razorpay payment whose callback was lost (tab reloaded) settles here.
+    const pending = await prisma.checkout.findFirst({
+      where: { bayId, cookieId, state: CheckoutState.awaiting },
+      orderBy: { createdAt: "desc" },
+    });
+    if (pending) await reconcileQuietly(pending.id);
+
     const mine = await prisma.session.findFirst({
       where: {
         bayId,
@@ -163,6 +180,7 @@ customerRouter.post("/b/:bayId/checkout", async (req, res) => {
 
 // Poll checkout status (web waits here until the payment matches).
 customerRouter.get("/checkout/:id", async (req, res) => {
+  await reconcileQuietly(req.params.id);
   const checkout = await prisma.checkout.findUnique({
     where: { id: req.params.id },
     include: { session: true },
@@ -207,7 +225,7 @@ customerRouter.post("/checkout/:id/razorpay/order", async (req, res) => {
       where: { id: checkout.id },
       data: { expiresAt: new Date(Date.now() + windowSec * 1000) },
     });
-    await recordEvent("razorpay_order_created", {
+    await recordEvent(ORDER_EVENT, {
       bayId: checkout.bayId,
       data: { checkoutId: checkout.id, orderId: order.id, amountPaise: order.amount },
     });
@@ -242,32 +260,21 @@ customerRouter.post("/checkout/:id/razorpay/verify", async (req, res) => {
     return;
   }
 
-  try {
-    // The signature proves the order/payment pair; the order's receipt proves
-    // it was created for this checkout (not a cheaper one).
-    const [order, payment] = await Promise.all([fetchOrder(orderId), fetchPayment(paymentId)]);
-    if (order.receipt !== req.params.id || payment.order_id !== orderId) {
-      res.status(400).json({ error: "order_mismatch" });
-      return;
-    }
-    if (payment.status !== "captured" && payment.status !== "authorized") {
-      res.status(409).json({ error: "payment_not_completed", status: payment.status });
-      return;
-    }
-    const result = await processRazorpayPayment(req.params.id, {
-      paymentId,
-      amountPaise: payment.amount,
-      method: payment.method,
-      vpa: payment.vpa,
-    });
-    res.json(result);
-  } catch (e) {
-    if (e instanceof RazorpayError) {
-      res.status(502).json({ error: e.code, message: e.message });
-      return;
-    }
-    throw e;
+  // The signature alone confirms the payment (Razorpay only signs successful
+  // payments) — no webhook or extra API round-trip. Our own order record ties
+  // the order to this checkout and its amount, so a cheaper order can't be
+  // replayed against a pricier checkout.
+  const order = await findOrder(orderId);
+  if (!order || order.checkoutId !== req.params.id) {
+    res.status(400).json({ error: "order_mismatch" });
+    return;
   }
+  const result = await processRazorpayPayment(req.params.id, {
+    paymentId,
+    amountPaise: order.amountPaise,
+    method: "checkout",
+  });
+  res.json(result);
 });
 
 // View a session (live page).
