@@ -73,7 +73,7 @@ adminRouter.get("/admin/bays", requireAuth, async (_req, res) => {
   const result = await Promise.all(
     bays.map(async (bay) => {
       const session = await prisma.session.findFirst({
-        where: { bayId: bay.id, state: { in: ["running", "paused"] } },
+        where: { bayId: bay.id, state: { in: ["pending", "running", "paused"] } },
         include: { plan: true },
       });
       const lastReading = await prisma.reading.findFirst({

@@ -4,6 +4,7 @@
 
 export const SETTING_KEYS = {
   pauseLimitSec: "pause_limit_sec",
+  startTimeoutSec: "start_timeout_sec",
   qrRotationSec: "qr_rotation_sec",
   checkoutMatchWindowSec: "checkout_match_window_sec",
   paymentPendingTimeoutSec: "payment_pending_timeout_sec",
@@ -21,6 +22,8 @@ export type SettingKey = (typeof SETTING_KEYS)[keyof typeof SETTING_KEYS];
 // Starting suggestions from the PRD. Values are strings (as stored).
 export const DEFAULT_SETTINGS: Record<string, string> = {
   [SETTING_KEYS.pauseLimitSec]: "180",
+  // A paid session nobody taps "Start" on is released after this long.
+  [SETTING_KEYS.startTimeoutSec]: "300",
   [SETTING_KEYS.qrRotationSec]: "60",
   [SETTING_KEYS.checkoutMatchWindowSec]: "300",
   [SETTING_KEYS.paymentPendingTimeoutSec]: "180",

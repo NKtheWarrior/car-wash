@@ -96,8 +96,24 @@ export async function startSession(opts: {
   await prisma.bay.update({ where: { id: opts.bayId }, data: { status: BayStatus.in_use } });
   await recordEvent("session_created", { bayId: opts.bayId, data: { sessionId: session.id, planId: plan.id } });
 
+  scheduleStartTimeout(session.id, await startTimeoutSec(opts.bayId));
   await broadcast(session);
   return session;
+}
+
+async function startTimeoutSec(bayId: string): Promise<number> {
+  return getNumber(await stationIdForBay(bayId), SETTING_KEYS.startTimeoutSec, 300);
+}
+
+/** Release the bay if the customer never taps "Start" (otherwise it stays "busy" forever). */
+function scheduleStartTimeout(sessionId: string, timeoutSec: number): void {
+  const t = setTimeout(() => {
+    void (async () => {
+      const s = await prisma.session.findUnique({ where: { id: sessionId } });
+      if (s?.state === SessionState.pending) await endSession(sessionId, "start_timeout");
+    })();
+  }, Math.max(0, timeoutSec * 1000));
+  endTimers.set(sessionId, t);
 }
 
 /** Customer taps "Start": begin the countdown and turn the motor on. */
@@ -216,7 +232,7 @@ async function stationIdForBay(bayId: string): Promise<string> {
 /** Owner remote stop: end whatever session is live on a bay. */
 export async function endActiveSession(bayId: string, reason = "remote_stop"): Promise<boolean> {
   const active = await prisma.session.findFirst({
-    where: { bayId, state: { in: [SessionState.running, SessionState.paused] } },
+    where: { bayId, state: { in: [SessionState.pending, SessionState.running, SessionState.paused] } },
   });
   if (!active) return false;
   await endSession(active.id, reason);
@@ -226,10 +242,16 @@ export async function endActiveSession(bayId: string, reason = "remote_stop"): P
 /** Reschedule timers for live sessions after an API restart. */
 export async function recoverSessions(): Promise<void> {
   const live = await prisma.session.findMany({
-    where: { state: { in: [SessionState.running, SessionState.paused] } },
+    where: { state: { in: [SessionState.pending, SessionState.running, SessionState.paused] } },
   });
   for (const s of live) {
-    if (s.state === SessionState.running) {
+    if (s.state === SessionState.pending) {
+      // Never started: give it whatever is left of the start window.
+      const ageSec = (Date.now() - s.createdAt.getTime()) / 1000;
+      const leftSec = (await startTimeoutSec(s.bayId)) - ageSec;
+      if (leftSec <= 0) await endSession(s.id, "start_timeout");
+      else scheduleStartTimeout(s.id, leftSec);
+    } else if (s.state === SessionState.running) {
       const remaining = computeRemainingSec(s);
       if (remaining <= 0) await endSession(s.id, "recovered_expired");
       else scheduleEnd(s.id, remaining);
