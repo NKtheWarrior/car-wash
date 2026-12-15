@@ -9,9 +9,8 @@ import { recordEvent } from "../lib/events.js";
 import { isBayReady } from "../services/bay.js";
 import { CheckoutError, createCheckout } from "../services/checkout.js";
 import {
+  beginSession,
   computeRemainingSec,
-  pauseSession,
-  resumeSession,
   SessionError,
 } from "../services/session.js";
 import { isTokenValid } from "../services/token.js";
@@ -54,7 +53,7 @@ customerRouter.get("/b/:bayId", async (req, res) => {
       where: {
         bayId,
         cookieId,
-        state: { in: [SessionState.running, SessionState.paused] },
+        state: { in: [SessionState.pending, SessionState.running, SessionState.paused] },
       },
     });
     if (mine) {
@@ -73,7 +72,7 @@ customerRouter.get("/b/:bayId", async (req, res) => {
 
   // Ready but busy with someone else's session -> waiting page.
   const active = await prisma.session.findFirst({
-    where: { bayId, state: { in: [SessionState.running, SessionState.paused] } },
+    where: { bayId, state: { in: [SessionState.pending, SessionState.running, SessionState.paused] } },
   });
   if (active || bay.status !== BayStatus.ready) {
     res.json({
@@ -174,24 +173,21 @@ customerRouter.get("/session/:id", async (req, res) => {
   res.json({ ...sessionView(session), controllable: cookieId === session.cookieId });
 });
 
-// Pause / resume — only the controlling browser (cookie) may do this.
-for (const action of ["pause", "resume"] as const) {
-  customerRouter.post(`/session/:id/${action}`, async (req, res) => {
-    const cookieId = getCookieId(req) ?? "";
-    try {
-      const fn = action === "pause" ? pauseSession : resumeSession;
-      const session = await fn(req.params.id, cookieId);
-      res.json(sessionView(session));
-    } catch (e) {
-      if (e instanceof SessionError) {
-        const status = e.code === "forbidden" ? 403 : e.code === "not_found" ? 404 : 409;
-        res.status(status).json({ error: e.code });
-        return;
-      }
-      throw e;
+// Start the wash — only the controlling browser (cookie) may do this.
+customerRouter.post("/session/:id/start", async (req, res) => {
+  const cookieId = getCookieId(req) ?? "";
+  try {
+    const session = await beginSession(req.params.id, cookieId);
+    res.json(sessionView(session));
+  } catch (e) {
+    if (e instanceof SessionError) {
+      const status = e.code === "forbidden" ? 403 : e.code === "not_found" ? 404 : 409;
+      res.status(status).json({ error: e.code });
+      return;
     }
-  });
-}
+    throw e;
+  }
+});
 
 // Report an issue (payment or service problem).
 customerRouter.post("/issue", async (req, res) => {

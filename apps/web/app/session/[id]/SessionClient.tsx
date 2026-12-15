@@ -50,11 +50,11 @@ export function SessionClient({ id }: { id: string }) {
     return () => clearInterval(t);
   }, []);
 
-  async function control(action: "pause" | "resume") {
+  async function start() {
     setWorking(true);
     setError("");
     try {
-      const s = await api<SessionView>(`/session/${id}/${action}`, { method: "POST" });
+      const s = await api<SessionView>(`/session/${id}/start`, { method: "POST" });
       setSession((prev) => (prev ? { ...prev, ...s } : s));
       setRemaining(s.remainingSec);
       stateRef.current = s.state;
@@ -94,31 +94,26 @@ export function SessionClient({ id }: { id: string }) {
     );
   }
 
-  const paused = session.state === "paused";
+  const pending = session.state === "pending";
   return (
     <div>
       <div className="card center">
-        <span className={`badge ${paused ? "paused" : "running"}`}>
-          {paused ? "Paused" : "Washing"}
+        <span className={`badge ${pending ? "paused" : "running"}`}>
+          {pending ? "Ready" : "Washing"}
         </span>
         <div className="countdown">{formatClock(remaining)}</div>
-        <p className="muted">{paused ? "Timer paused" : "Time remaining"}</p>
+        <p className="muted">{pending ? "Tap Start to begin your wash" : "Time remaining"}</p>
 
-        {session.controllable ? (
-          <div className="row" style={{ marginTop: 8 }}>
-            {paused ? (
-              <button className="btn success" onClick={() => void control("resume")} disabled={working}>
-                {working ? <span className="spinner" /> : "Resume"}
+        {pending &&
+          (session.controllable ? (
+            <div className="row" style={{ marginTop: 8 }}>
+              <button className="btn success" onClick={() => void start()} disabled={working}>
+                {working ? <span className="spinner" /> : "Start"}
               </button>
-            ) : (
-              <button className="btn secondary" onClick={() => void control("pause")} disabled={working}>
-                {working ? <span className="spinner" /> : "Pause"}
-              </button>
-            )}
-          </div>
-        ) : (
-          <p className="muted">Open this page on the phone you paid with to control the wash.</p>
-        )}
+            </div>
+          ) : (
+            <p className="muted">Open this page on the phone you paid with to start the wash.</p>
+          ))}
         {error && <p className="error">{error}</p>}
       </div>
       <Link className="btn secondary" href={issueHref(session.bayId, session.id)}>

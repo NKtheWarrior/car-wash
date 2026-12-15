@@ -29,7 +29,9 @@ export function computeRemainingSec(session: Pick<Session, "state" | "startedAt"
     const endsAt = session.startedAt.getTime() + session.remainingSec * 1000;
     return Math.max(0, Math.round((endsAt - Date.now()) / 1000));
   }
-  if (session.state === SessionState.paused) return session.remainingSec;
+  if (session.state === SessionState.paused || session.state === SessionState.pending) {
+    return session.remainingSec;
+  }
   return 0;
 }
 
@@ -60,7 +62,11 @@ async function broadcast(session: Session, extra: Record<string, unknown> = {}):
   });
 }
 
-/** Create and start a running session (called after a payment matches). */
+/**
+ * Create a pending session after a payment matches. The motor and timer do NOT
+ * start here — the customer taps "Start" on their phone, which calls
+ * `beginSession`. The bay is reserved (in_use) so no one else can pay.
+ */
 export async function startSession(opts: {
   bayId: string;
   planId: string;
@@ -75,8 +81,7 @@ export async function startSession(opts: {
       bayId: opts.bayId,
       planId: opts.planId,
       cookieId: opts.cookieId,
-      state: SessionState.running,
-      startedAt: new Date(),
+      state: SessionState.pending,
       remainingSec: plan.durationSec,
     },
   });
@@ -89,12 +94,31 @@ export async function startSession(opts: {
   }
 
   await prisma.bay.update({ where: { id: opts.bayId }, data: { status: BayStatus.in_use } });
-  publishCommand(opts.bayId, buildCommand("start", { durationSec: plan.durationSec, sessionId: session.id }));
-  await recordEvent("session_started", { bayId: opts.bayId, data: { sessionId: session.id, planId: plan.id } });
+  await recordEvent("session_created", { bayId: opts.bayId, data: { sessionId: session.id, planId: plan.id } });
 
-  scheduleEnd(session.id, plan.durationSec);
   await broadcast(session);
   return session;
+}
+
+/** Customer taps "Start": begin the countdown and turn the motor on. */
+export async function beginSession(sessionId: string, cookieId: string): Promise<Session> {
+  const session = await prisma.session.findUnique({ where: { id: sessionId } });
+  if (!session) throw new SessionError("not_found");
+  if (session.cookieId !== cookieId) throw new SessionError("forbidden");
+  if (session.state !== SessionState.pending) throw new SessionError("not_pending");
+
+  const updated = await prisma.session.update({
+    where: { id: sessionId },
+    data: { state: SessionState.running, startedAt: new Date() },
+  });
+
+  await prisma.bay.update({ where: { id: session.bayId }, data: { status: BayStatus.in_use } });
+  publishCommand(session.bayId, buildCommand("start", { durationSec: updated.remainingSec, sessionId }));
+  await recordEvent("session_started", { bayId: session.bayId, data: { sessionId } });
+
+  scheduleEnd(sessionId, updated.remainingSec);
+  await broadcast(updated);
+  return updated;
 }
 
 export async function pauseSession(sessionId: string, cookieId: string): Promise<Session> {

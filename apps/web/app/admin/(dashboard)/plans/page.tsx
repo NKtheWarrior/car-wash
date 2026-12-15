@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { adminApi } from "../../../../lib/admin";
+import { formatDuration } from "../../../../lib/format";
 
 interface Plan {
   id: string;
@@ -50,7 +51,7 @@ export default function PlansPage() {
             <tr key={p.id}>
               <td>{p.name}</td>
               <td className="cw-muted cw-mono">{p.vehicleType}</td>
-              <td className="cw-num cw-muted">{Math.round(p.durationSec / 60)} min</td>
+              <td className="cw-num cw-muted">{formatDuration(p.durationSec)}</td>
               <td>
                 <input
                   className="cw-input cw-input--inline"

@@ -13,12 +13,12 @@ const PLANS: Array<{
   durationSec: number;
   pricePaise: number;
 }> = [
-  { id: "plan-bike-10", name: "Bike wash · 10 min", vehicleType: "bike", durationSec: 10 * 60, pricePaise: 3000 },
-  { id: "plan-bike-20", name: "Bike wash · 20 min", vehicleType: "bike", durationSec: 20 * 60, pricePaise: 5000 },
-  { id: "plan-bike-30", name: "Bike wash · 30 min", vehicleType: "bike", durationSec: 30 * 60, pricePaise: 7000 },
-  { id: "plan-car-10", name: "Car wash · 10 min", vehicleType: "car", durationSec: 10 * 60, pricePaise: 5000 },
-  { id: "plan-car-20", name: "Car wash · 20 min", vehicleType: "car", durationSec: 20 * 60, pricePaise: 8000 },
-  { id: "plan-car-30", name: "Car wash · 30 min", vehicleType: "car", durationSec: 30 * 60, pricePaise: 11000 },
+  { id: "plan-bike-10", name: "Bike wash · 1.5 min", vehicleType: "bike", durationSec: 90, pricePaise: 3000 },
+  { id: "plan-bike-20", name: "Bike wash · 3 min", vehicleType: "bike", durationSec: 3 * 60, pricePaise: 5000 },
+  { id: "plan-bike-30", name: "Bike wash · 5 min", vehicleType: "bike", durationSec: 5 * 60, pricePaise: 7000 },
+  { id: "plan-car-10", name: "Car wash · 1.5 min", vehicleType: "car", durationSec: 90, pricePaise: 5000 },
+  { id: "plan-car-20", name: "Car wash · 3 min", vehicleType: "car", durationSec: 3 * 60, pricePaise: 8000 },
+  { id: "plan-car-30", name: "Car wash · 5 min", vehicleType: "car", durationSec: 5 * 60, pricePaise: 11000 },
 ];
 
 async function main() {

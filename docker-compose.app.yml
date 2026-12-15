@@ -1,0 +1,22 @@
+# App only: API + Web in one container (root Dockerfile). Postgres and
+# Mosquitto run separately — set DATABASE_URL / MQTT_URL in .env to reach them.
+# If they run on this host, use `host.docker.internal` instead of 127.0.0.1.
+#
+#   docker compose -f docker-compose.app.yml up -d --build
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000}
+    container_name: carwash-app
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "4000:4000"
+      - "3000:3000"

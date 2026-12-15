@@ -14,5 +14,9 @@ export function formatClock(totalSec: number): string {
 }
 
 export function formatDuration(sec: number): string {
-  return `${Math.round(sec / 60)} min`;
+  const min = sec / 60;
+  // Show one decimal for fractional minutes (e.g. 90s -> "1.5 min"), whole
+  // numbers otherwise. Avoids rounding 1.5 min up to a misleading "2 min".
+  const label = Number.isInteger(min) ? String(min) : min.toFixed(1);
+  return `${label} min`;
 }
