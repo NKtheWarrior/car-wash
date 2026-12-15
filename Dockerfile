@@ -9,7 +9,7 @@
 #
 # Or use docker-compose.app.yml. If Postgres/MQTT run on the Docker host, use
 # `host.docker.internal` (not 127.0.0.1) in DATABASE_URL / MQTT_URL.
-FROM node:20-bookworm-slim
+FROM node:22-bookworm-slim
 
 # Prisma needs OpenSSL at runtime to pick its query engine.
 RUN apt-get update && apt-get install -y --no-install-recommends openssl \

@@ -3,7 +3,7 @@
 #
 # IMPORTANT: NEXT_PUBLIC_API_URL is inlined into the client bundle at BUILD time,
 # so it is passed as a build ARG, not just a runtime env var.
-FROM node:20-bookworm-slim
+FROM node:22-bookworm-slim
 
 RUN corepack enable
 WORKDIR /app

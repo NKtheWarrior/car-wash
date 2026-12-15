@@ -1,6 +1,6 @@
 # API image — Express app run directly with tsx (no compile step, matching the
 # repo's `pnpm start`). Build context is the MONOREPO ROOT (see docker-compose.prod.yml).
-FROM node:20-bookworm-slim
+FROM node:22-bookworm-slim
 
 # Prisma needs OpenSSL at runtime to pick its query engine.
 RUN apt-get update && apt-get install -y --no-install-recommends openssl \
