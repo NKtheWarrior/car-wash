@@ -18,5 +18,5 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
-      - "4000:4000"
-      - "3000:3000"
+      - "${API_PORT:-4000}:${API_PORT:-4000}"
+      - "${WEB_PORT:-3000}:${WEB_PORT:-3000}"

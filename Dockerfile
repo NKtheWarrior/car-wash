@@ -5,6 +5,8 @@
 #   docker build -t carwash-app --build-arg NEXT_PUBLIC_API_URL=http://localhost:4000 .
 #   docker run -d --name carwash-app --env-file .env -p 4000:4000 -p 3000:3000 carwash-app
 #
+# Ports come from API_PORT / WEB_PORT (defaults 4000 / 3000).
+#
 # Or use docker-compose.app.yml. If Postgres/MQTT run on the Docker host, use
 # `host.docker.internal` (not 127.0.0.1) in DATABASE_URL / MQTT_URL.
 FROM node:20-bookworm-slim
@@ -39,5 +41,8 @@ RUN pnpm --filter @car-wash/web build
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN sed -i 's/\r$//' /usr/local/bin/entrypoint.sh && chmod +x /usr/local/bin/entrypoint.sh
 
+# Defaults — override at runtime with API_PORT / WEB_PORT.
+ENV API_PORT=4000
+ENV WEB_PORT=3000
 EXPOSE 4000 3000
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

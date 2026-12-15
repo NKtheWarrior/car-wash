@@ -12,7 +12,8 @@ fi
 (cd /app/apps/api && exec pnpm start) &
 API_PID=$!
 
-(cd /app/apps/web && exec pnpm start) &
+# API listens on $API_PORT (read by apps/api/src/env.ts); web on $WEB_PORT.
+(cd /app/apps/web && exec pnpm exec next start -p "${WEB_PORT:-3000}") &
 WEB_PID=$!
 
 trap 'kill -TERM $API_PID $WEB_PID 2>/dev/null' TERM INT
