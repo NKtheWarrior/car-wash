@@ -2,6 +2,7 @@ import cookieParser from "cookie-parser";
 import cors from "cors";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { env, isDev } from "./env.js";
+import { SID_HEADER } from "./lib/cookies.js";
 import { adminRouter } from "./routes/admin.js";
 import { authRouter } from "./routes/auth.js";
 import { customerRouter } from "./routes/customer.js";
@@ -46,6 +47,7 @@ export function createApp(): express.Express {
         }
       },
       credentials: true,
+      exposedHeaders: [SID_HEADER],
     }),
   );
   app.use(cookieParser());
