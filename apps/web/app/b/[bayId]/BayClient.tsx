@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { api } from "../../../lib/api";
 import { formatClock, formatDuration, formatPaise } from "../../../lib/format";
+import { openRazorpay, type RazorpayOrderInfo } from "../../../lib/razorpay";
 import type { BayLanding, CheckoutResult, CheckoutStatus, Plan } from "../../../lib/types";
 
 type Phase = "loading" | "landing" | "paying" | "error";
@@ -17,6 +18,7 @@ export function BayClient({ bayId, token }: { bayId: string; token: string }) {
   const [checkout, setCheckout] = useState<CheckoutResult | null>(null);
   const [error, setError] = useState<string>("");
   const [busyWaiting, setBusyWaiting] = useState(false);
+  const [rzpBusy, setRzpBusy] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const load = useCallback(async () => {
@@ -85,15 +87,30 @@ export function BayClient({ bayId, token }: { bayId: string; token: string }) {
     }
   }
 
-  async function simulatePayment() {
+  async function payWithRazorpay() {
     if (!checkout) return;
+    setError("");
+    setRzpBusy(true);
     try {
-      await api(`/dev/observe`, {
+      const order = await api<RazorpayOrderInfo>(`/checkout/${checkout.checkoutId}/razorpay/order`, {
         method: "POST",
-        body: JSON.stringify({ checkoutId: checkout.checkoutId }),
       });
+      const result = await openRazorpay(order, (msg) => setError(msg));
+      if (!result) return; // dismissed — UPI QR stays available
+      const settled = await api<{ status: string; sessionId?: string }>(
+        `/checkout/${checkout.checkoutId}/razorpay/verify`,
+        { method: "POST", body: JSON.stringify(result) },
+      );
+      if (settled.sessionId) {
+        router.replace(`/session/${settled.sessionId}`);
+      } else if (settled.status === "unmatched") {
+        setError("Payment received after this checkout expired. The owner will confirm it — please report an issue if needed.");
+      }
+      // Otherwise the status poll picks up the session.
     } catch (e) {
       setError((e as Error).message);
+    } finally {
+      setRzpBusy(false);
     }
   }
 
@@ -132,13 +149,20 @@ export function BayClient({ bayId, token }: { bayId: string; token: string }) {
         <p className="muted" style={{ marginTop: 16 }}>
           <span className="spinner" /> Waiting for payment…
         </p>
+        {checkout.razorpay && (
+          <div className="alt-pay">
+            <small>Or pay online · Razorpay test mode</small>
+            <button
+              className="btn secondary"
+              style={{ marginTop: 8 }}
+              disabled={rzpBusy}
+              onClick={() => void payWithRazorpay()}
+            >
+              {rzpBusy ? "Opening Razorpay…" : "Pay with Razorpay"}
+            </button>
+          </div>
+        )}
         {error && <p className="error">{error}</p>}
-        <div className="dev">
-          <small>⚠ Dev only</small>
-          <button className="btn secondary" style={{ marginTop: 8 }} onClick={() => void simulatePayment()}>
-            Simulate payment
-          </button>
-        </div>
       </div>
     );
   }

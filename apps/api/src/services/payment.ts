@@ -103,6 +103,53 @@ async function finalizeMatch(paymentId: string, checkoutId: string): Promise<Obs
   return { status: "matched", paymentId, sessionId: session.id };
 }
 
+/**
+ * Settles a checkout paid through Razorpay. The caller has already verified the
+ * signature and that the order belongs to this checkout. Idempotent on the
+ * Razorpay payment id (stored as the payment's reference). If the checkout is
+ * no longer awaiting (expired meanwhile), the money is kept as a pending
+ * payment for the owner to confirm or refund.
+ */
+export async function processRazorpayPayment(
+  checkoutId: string,
+  rzp: { paymentId: string; amountPaise: number; method: string; vpa?: string | null },
+): Promise<ObservationResult> {
+  const existing = await prisma.payment.findUnique({ where: { upiRef: rzp.paymentId } });
+  if (existing) {
+    const checkout = await prisma.checkout.findUnique({ where: { id: checkoutId } });
+    return {
+      status: "duplicate",
+      paymentId: existing.id,
+      sessionId: checkout?.sessionId ?? undefined,
+    };
+  }
+
+  const checkout = await prisma.checkout.findUnique({ where: { id: checkoutId } });
+  const live = checkout?.state === CheckoutState.awaiting;
+
+  const payment = await prisma.payment.create({
+    data: {
+      amountPaise: rzp.amountPaise,
+      upiRef: rzp.paymentId,
+      senderVpa: rzp.vpa ?? null,
+      observedAt: new Date(),
+      rawText: `Razorpay (${rzp.method}) ${rzp.paymentId}`,
+      checkoutId: checkout ? checkoutId : null,
+      state: live ? PaymentState.unmatched : PaymentState.pending,
+    },
+  });
+
+  if (!live) {
+    await recordEvent("payment_unmatched", {
+      data: { paymentId: payment.id, amountPaise: rzp.amountPaise, via: "razorpay", checkoutId },
+    });
+    publishAdmin("payment", { paymentId: payment.id, status: "unmatched", amountPaise: rzp.amountPaise });
+    return { status: "unmatched", paymentId: payment.id };
+  }
+
+  return finalizeMatch(payment.id, checkoutId);
+}
+
 /** Owner confirms a pending payment, optionally linking it to a checkout. */
 export async function confirmPayment(paymentId: string, checkoutId?: string): Promise<ObservationResult> {
   const payment = await prisma.payment.findUnique({ where: { id: paymentId } });

@@ -31,6 +31,7 @@ export interface CheckoutResult {
   amountPaise: number;
   upiLink: string;
   expiresAt: number;
+  razorpay: boolean;
 }
 
 export interface CheckoutStatus {

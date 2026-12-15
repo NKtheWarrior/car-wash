@@ -1,13 +1,25 @@
 // Customer-facing endpoints: scan landing, checkout, checkout status, session
 // view + control, and issue reporting. No login — control via session cookie.
 
-import { prisma, BayStatus, SessionState } from "@car-wash/db";
+import { prisma, BayStatus, CheckoutState, SessionState, SETTING_KEYS } from "@car-wash/db";
 import { createCheckoutSchema, issueSchema } from "@car-wash/shared";
 import { Router } from "express";
+import { z } from "zod";
+import { env } from "../env.js";
 import { getCookieId, getOrCreateCookieId } from "../lib/cookies.js";
 import { recordEvent } from "../lib/events.js";
+import { getNumber } from "../lib/settings.js";
 import { isBayReady } from "../services/bay.js";
 import { CheckoutError, createCheckout } from "../services/checkout.js";
+import { processRazorpayPayment } from "../services/payment.js";
+import {
+  createOrder,
+  fetchOrder,
+  fetchPayment,
+  isRazorpayEnabled,
+  RazorpayError,
+  verifySignature,
+} from "../services/razorpay.js";
 import {
   beginSession,
   computeRemainingSec,
@@ -16,6 +28,12 @@ import {
 import { isTokenValid } from "../services/token.js";
 
 export const customerRouter: Router = Router();
+
+const razorpayVerifySchema = z.object({
+  razorpay_order_id: z.string().min(1),
+  razorpay_payment_id: z.string().min(1),
+  razorpay_signature: z.string().min(1),
+});
 
 function sessionView(s: {
   id: string;
@@ -160,6 +178,96 @@ customerRouter.get("/checkout/:id", async (req, res) => {
     sessionId: checkout.sessionId,
     session: checkout.session ? sessionView(checkout.session) : null,
   });
+});
+
+// Razorpay option: create an order for an awaiting checkout's amount.
+customerRouter.post("/checkout/:id/razorpay/order", async (req, res) => {
+  if (!isRazorpayEnabled()) {
+    res.status(404).json({ error: "razorpay_disabled" });
+    return;
+  }
+  const checkout = await prisma.checkout.findUnique({
+    where: { id: req.params.id },
+    include: { bay: { include: { station: true } }, plan: true },
+  });
+  if (!checkout) {
+    res.status(404).json({ error: "not_found" });
+    return;
+  }
+  if (checkout.state !== CheckoutState.awaiting || checkout.expiresAt.getTime() < Date.now()) {
+    res.status(409).json({ error: "checkout_not_awaiting" });
+    return;
+  }
+
+  try {
+    const order = await createOrder(checkout.id, checkout.amountPaise);
+    // Give the customer a full window to finish in the Razorpay modal.
+    const windowSec = getNumber(checkout.bay.stationId, SETTING_KEYS.checkoutMatchWindowSec, 300);
+    await prisma.checkout.update({
+      where: { id: checkout.id },
+      data: { expiresAt: new Date(Date.now() + windowSec * 1000) },
+    });
+    await recordEvent("razorpay_order_created", {
+      bayId: checkout.bayId,
+      data: { checkoutId: checkout.id, orderId: order.id, amountPaise: order.amount },
+    });
+    res.json({
+      keyId: env.RAZORPAY_KEY_ID,
+      orderId: order.id,
+      amountPaise: order.amount,
+      currency: order.currency,
+      name: checkout.bay.station.name,
+      description: `${checkout.plan.name} · ${checkout.bay.name}`,
+    });
+  } catch (e) {
+    if (e instanceof RazorpayError) {
+      res.status(502).json({ error: e.code, message: e.message });
+      return;
+    }
+    throw e;
+  }
+});
+
+// Razorpay option: verify the Checkout success callback and settle the checkout.
+customerRouter.post("/checkout/:id/razorpay/verify", async (req, res) => {
+  const parsed = razorpayVerifySchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "invalid_body" });
+    return;
+  }
+  const { razorpay_order_id: orderId, razorpay_payment_id: paymentId, razorpay_signature: signature } =
+    parsed.data;
+  if (!isRazorpayEnabled() || !verifySignature(orderId, paymentId, signature)) {
+    res.status(400).json({ error: "bad_signature" });
+    return;
+  }
+
+  try {
+    // The signature proves the order/payment pair; the order's receipt proves
+    // it was created for this checkout (not a cheaper one).
+    const [order, payment] = await Promise.all([fetchOrder(orderId), fetchPayment(paymentId)]);
+    if (order.receipt !== req.params.id || payment.order_id !== orderId) {
+      res.status(400).json({ error: "order_mismatch" });
+      return;
+    }
+    if (payment.status !== "captured" && payment.status !== "authorized") {
+      res.status(409).json({ error: "payment_not_completed", status: payment.status });
+      return;
+    }
+    const result = await processRazorpayPayment(req.params.id, {
+      paymentId,
+      amountPaise: payment.amount,
+      method: payment.method,
+      vpa: payment.vpa,
+    });
+    res.json(result);
+  } catch (e) {
+    if (e instanceof RazorpayError) {
+      res.status(502).json({ error: e.code, message: e.message });
+      return;
+    }
+    throw e;
+  }
 });
 
 // View a session (live page).

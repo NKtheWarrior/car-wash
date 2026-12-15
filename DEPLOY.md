@@ -141,6 +141,10 @@ Then open `https://example.com`. Admin login is at `https://example.com/admin/lo
 - **Android owner app**: set the server URL to `https://api.example.com` and log
   in with the owner credentials. It posts UPI payment observations to the API
   (`ENABLE_DEV_ROUTES=false` means there is no mock payment path in production).
+- **Razorpay (optional)**: set `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` (test-mode
+  `rzp_test_...` keys) to show a "Pay with Razorpay" button under the UPI QR.
+  The API creates the order and verifies the signed result server-side, so no
+  webhook is needed. Leave both empty to hide the option.
 
 ---
 

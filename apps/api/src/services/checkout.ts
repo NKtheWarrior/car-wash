@@ -5,6 +5,7 @@ import { prisma, CheckoutState, SETTING_KEYS, type Plan, type Bay } from "@car-w
 import { allocateUniqueAmount, buildUpiLink } from "@car-wash/shared";
 import { getNumber } from "../lib/settings.js";
 import { recordEvent } from "../lib/events.js";
+import { isRazorpayEnabled } from "./razorpay.js";
 
 export class CheckoutError extends Error {
   constructor(public code: string, message?: string) {
@@ -17,6 +18,8 @@ export interface CheckoutResult {
   amountPaise: number;
   upiLink: string;
   expiresAt: number;
+  // Razorpay (test mode) offered as an alternative to the UPI QR.
+  razorpay: boolean;
 }
 
 export async function createCheckout(bay: Bay, plan: Plan, cookieId: string): Promise<CheckoutResult> {
@@ -62,7 +65,13 @@ export async function createCheckout(bay: Bay, plan: Plan, cookieId: string): Pr
     data: { checkoutId: checkout.id, amountPaise, planId: plan.id, cookieId },
   });
 
-  return { checkoutId: checkout.id, amountPaise, upiLink, expiresAt: checkout.expiresAt.getTime() };
+  return {
+    checkoutId: checkout.id,
+    amountPaise,
+    upiLink,
+    expiresAt: checkout.expiresAt.getTime(),
+    razorpay: isRazorpayEnabled(),
+  };
 }
 
 /** Expire awaiting checkouts past their window (keeps unique amounts freed up). */

@@ -18,6 +18,9 @@ const envSchema = z.object({
   MQTT_URL: z.string().default("mqtt://127.0.0.1:1883"),
   MQTT_USERNAME: z.string().optional(),
   MQTT_PASSWORD: z.string().optional(),
+  // Razorpay (test-mode keys: rzp_test_...). Both unset = option hidden.
+  RAZORPAY_KEY_ID: z.string().optional(),
+  RAZORPAY_KEY_SECRET: z.string().optional(),
   ENABLE_DEV_ROUTES: z
     .string()
     .optional()

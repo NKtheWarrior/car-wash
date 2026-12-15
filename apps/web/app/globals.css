@@ -300,12 +300,12 @@ code {
 
 /* ---- Dev-only block ----------------------------------------------------- */
 
-.dev {
+.alt-pay {
   margin-top: 20px;
   padding-top: 16px;
   border-top: 1px dashed var(--line-strong);
 }
-.dev small {
+.alt-pay small {
   display: block;
   margin-bottom: 4px;
   font-family: var(--font-mono);
