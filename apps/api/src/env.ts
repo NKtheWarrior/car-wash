@@ -12,6 +12,8 @@ const envSchema = z.object({
   API_PORT: z.coerce.number().default(4000),
   API_PUBLIC_URL: z.string().default("http://localhost:4000"),
   WEB_PUBLIC_URL: z.string().default("http://localhost:3000"),
+  // Extra browser origins allowed by CORS, comma-separated (WEB_PUBLIC_URL is always allowed).
+  CORS_ORIGINS: z.string().optional(),
   JWT_SECRET: z.string().min(1),
   MQTT_URL: z.string().default("mqtt://127.0.0.1:1883"),
   MQTT_USERNAME: z.string().optional(),

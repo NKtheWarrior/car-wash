@@ -25,6 +25,12 @@ export function createApp(): express.Express {
   const isLanOrigin = (o: string) =>
     /^https?:\/\/(localhost|127\.0\.0\.1|10(\.\d{1,3}){3}|192\.168(\.\d{1,3}){2}|172\.(1[6-9]|2\d|3[01])(\.\d{1,3}){2})(:\d+)?$/.test(o);
 
+  // Browsers send the Origin without a trailing slash; normalise config to match.
+  const normalise = (o: string) => o.trim().replace(/\/+$/, "").toLowerCase();
+  const allowedOrigins = new Set(
+    [env.WEB_PUBLIC_URL, ...(env.CORS_ORIGINS?.split(",") ?? [])].map(normalise).filter(Boolean),
+  );
+
   app.use(
     cors({
       origin(origin, cb) {
@@ -32,9 +38,10 @@ export function createApp(): express.Express {
         // subnet can reach the API. Production keeps the strict allow-list.
         // (Reflect the origin rather than "*", required with credentials:true.)
         // No Origin header = same-origin / curl / native app → allow.
-        if (isDev || !origin || origin === env.WEB_PUBLIC_URL || isLanOrigin(origin)) {
+        if (isDev || !origin || allowedOrigins.has(normalise(origin)) || isLanOrigin(origin)) {
           cb(null, true);
         } else {
+          console.warn(`CORS blocked: ${origin} (allowed: ${[...allowedOrigins].join(", ")})`);
           cb(new Error(`CORS blocked: ${origin}`));
         }
       },
